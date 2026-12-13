@@ -1,9 +1,9 @@
 # Data Contracts
 
-**Version:** 0.2.0
+**Version:** 0.2.1
 **Schema version:** 2.0
 **Status:** normative
-**Last updated:** 2026-11-08
+**Last updated:** 2026-12-13
 
 This document is the contract between the experiment runner and the analysis
 layer. It defines file names, columns, types, keys, invariants, serialization,
@@ -331,7 +331,7 @@ For the full grid, each `baseline_id` partition holds
   "run_id": "PILOT__1a2b3c4d__s20261106",
   "config_name": "PILOT",
   "config_hash": "1a2b3c4d",
-  "model_version": "0.4.0",
+  "model_version": "0.5.0",
   "schema_version": "2.0",
   "created_at": "2026-11-06T12:00:00Z",
   "git_commit": "0000000",

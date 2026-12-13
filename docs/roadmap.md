@@ -2,7 +2,7 @@
 
 **Version:** 0.1.0
 **Status:** active
-**Last updated:** 2026-11-08
+**Last updated:** 2026-12-13
 
 This document tracks phases, deliverables, and exit criteria. Scientific decisions
 live in `docs/model.md`, Section 8. Artifact details live in
@@ -70,7 +70,7 @@ without execution outputs unless an explicit authorization keeps them.
 |---|---|---|---|
 | 0. Repository baseline | completed | Coherent repo, no stale artifacts | `uv sync` works; clean tree |
 | 1. Deterministic core | completed | Correct networks and cascades | `ruff` and `pytest` green |
-| 2. Minimum functional pipeline | pending | Contract-valid run plus demo notebook | Smoke run validates; notebook runs |
+| 2. Minimum functional pipeline | completed | Contract-valid run plus demo notebook | Smoke run validates; notebook runs |
 | 3. Descriptive analysis | pending | Answer the study questions | Reports generated from a validated run |
 | 4. Scale and final run | pending | Make 187.5M cascades viable | Throughput measured; `R` fixed; run complete |
 
@@ -127,7 +127,7 @@ Exit criteria:
 
 ### Phase 2 — Minimum functional pipeline
 
-**Status:** pending.
+**Status:** completed.
 
 Tasks:
 
@@ -208,8 +208,10 @@ It therefore does not require a new value in the `design` field of
 design defined in `docs/model.md`; it does not implement the Phase 3 analyses.
 
 **Dependencies:** `jupyter`, `nbclient`, `nbconvert`, and `scipy` are development
-dependencies for executing and validating the notebook. They are recorded in
-`pyproject.toml` and `uv.lock`.
+dependencies for executing and validating the notebook. `scipy` is not imported
+directly: `networkx.spring_layout` uses its sparse solver and optimizer for graphs
+with 500 or more nodes, which is the size used by the notebook. They are recorded
+in `pyproject.toml` and `uv.lock`.
 
 ### Phase 3 — Descriptive analysis
 
