@@ -137,13 +137,13 @@ def test_validate_run_rejects_corrupted_cascade_when_bytes_change(
         validate_run(corrupted)
 
 
-def test_validate_run_rejects_isolated_node_when_invariant_is_broken(
+def test_validate_run_rejects_mean_degree_when_invariant_is_broken(
     tmp_path: Path,
 ) -> None:
     run_dir = _run_smoke(tmp_path)
     networks_path = run_dir / "networks.csv"
     frame = read_networks(networks_path)
-    frame.loc[0, "n_isolated"] = 1
+    frame.loc[0, "k_mean"] = 0.0
     records = frame.astype(object).where(frame.notna(), None).to_dict("records")
     write_networks(networks_path, records)
 

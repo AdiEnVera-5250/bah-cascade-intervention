@@ -10,8 +10,10 @@ from typing import Literal
 DesignKind = Literal["full", "reduced", "custom"]
 Intervention = tuple[float, float]
 
-H_VALUES: tuple[float, ...] = (0.0, 0.2, 0.5, 0.8, 1.0)
-P_VALUES: tuple[float, ...] = (0.2, 0.4, 0.5, 0.6, 0.8)
+# Interior, symmetric grid shared with the reference design. The boundary values
+# 0 and 1 remain supported by the model but are outside the main design.
+H_VALUES: tuple[float, ...] = (0.10, 0.25, 0.50, 0.75, 0.90)
+P_VALUES: tuple[float, ...] = (0.10, 0.25, 0.50, 0.75, 0.90)
 M_VALUES: tuple[int, ...] = (1, 2, 4)
 PHI_VALUES: tuple[float, ...] = (0.10, 0.15, 0.20, 0.25)
 
@@ -164,12 +166,12 @@ PILOT = DesignConfig(
 DEMO = DesignConfig(
     name="DEMO",
     h_values=(0.5,),
-    p_values=(0.2,),
+    p_values=(0.25,),
     network=NetworkConfig(n1=250, n2=250, m_values=(2,)),
     cascade=CascadeConfig(phi_values=(0.15,)),
     replicates=100,
     design="custom",
-    interventions=((0.0, 0.2), (1.0, 0.2)),
+    interventions=((0.10, 0.25), (0.90, 0.25)),
 )
 
 SMOKE = DesignConfig(

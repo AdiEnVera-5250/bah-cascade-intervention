@@ -18,8 +18,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-SCHEMA_VERSION = "2.0"
-MODEL_VERSION = "0.5.0"
+SCHEMA_VERSION = "3.0"
+MODEL_VERSION = "0.6.0"
 
 NETWORK_COLUMNS: tuple[str, ...] = (
     "network_id",
@@ -39,25 +39,18 @@ NETWORK_COLUMNS: tuple[str, ...] = (
     "intervention_seed",
     "n_A",
     "n_B",
-    "n_isolated",
     "n_edges",
     "edges_cross",
     "edges_within_A",
     "edges_within_B",
     "n_components",
     "largest_component_size",
-    "k_min",
     "k_max",
     "k_mean",
-    "k_median",
-    "k_min_A",
     "k_max_A",
     "k_mean_A",
-    "k_median_A",
-    "k_min_B",
     "k_max_B",
     "k_mean_B",
-    "k_median_B",
     "frac_A",
 )
 
@@ -95,25 +88,18 @@ _NETWORK_DTYPES: dict[str, str] = {
     "intervention_seed": "uint64",
     "n_A": "int64",
     "n_B": "int64",
-    "n_isolated": "int64",
     "n_edges": "int64",
     "edges_cross": "int64",
     "edges_within_A": "int64",
     "edges_within_B": "int64",
     "n_components": "int64",
     "largest_component_size": "int64",
-    "k_min": "int64",
     "k_max": "int64",
     "k_mean": "float64",
-    "k_median": "float64",
-    "k_min_A": "int64",
     "k_max_A": "int64",
     "k_mean_A": "float64",
-    "k_median_A": "float64",
-    "k_min_B": "int64",
     "k_max_B": "int64",
     "k_mean_B": "float64",
-    "k_median_B": "float64",
     "frac_A": "float64",
 }
 
@@ -379,7 +365,6 @@ def _validate_network_values(frame: pd.DataFrame, metadata: Mapping[str, Any]) -
     _require((frame["n_A"] > 0).all(), "n_A must be positive")
     _require((frame["n_B"] > 0).all(), "n_B must be positive")
     _require((frame["n_A"] + frame["n_B"] == n_nodes).all(), "n_A + n_B must equal N")
-    _require((frame["n_isolated"] == 0).all(), "isolated nodes are not allowed")
     _require(
         (
             frame["n_edges"]
@@ -412,25 +397,10 @@ def _validate_network_values(frame: pd.DataFrame, metadata: Mapping[str, Any]) -
         ).all(),
         "largest_component_size is outside the network",
     )
-    _require((frame["k_min"] >= frame["m"]).all(), "k_min must be at least m")
-    _require((frame["k_min_A"] >= frame["m"]).all(), "k_min_A must be at least m")
-    _require((frame["k_min_B"] >= frame["m"]).all(), "k_min_B must be at least m")
-    _require(
-        (frame["k_min"] == np.minimum(frame["k_min_A"], frame["k_min_B"])).all(),
-        "k_min must equal min(k_min_A, k_min_B)",
-    )
     _require(
         (frame["k_max"] == np.maximum(frame["k_max_A"], frame["k_max_B"])).all(),
         "k_max must equal max(k_max_A, k_max_B)",
     )
-    for prefix in ("", "_A", "_B"):
-        _require(
-            (
-                (frame[f"k_min{prefix}"] <= frame[f"k_median{prefix}"])
-                & (frame[f"k_median{prefix}"] <= frame[f"k_max{prefix}"])
-            ).all(),
-            f"k_median{prefix} must lie between the minimum and maximum",
-        )
     _require(_close(frame["frac_A"], frame["n_A"] / n_nodes), "frac_A must equal n_A / N")
 
     for name in ("h1", "p1", "h2", "p2"):

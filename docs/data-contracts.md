@@ -1,7 +1,7 @@
 # Data Contracts
 
-**Version:** 0.2.1
-**Schema version:** 2.0
+**Version:** 0.3.0
+**Schema version:** 3.0
 **Status:** normative
 **Last updated:** 2026-12-13
 
@@ -58,7 +58,7 @@ approval, as stated in `AGENTS.md`.
 - `network_id` values are integers unique within a run, assigned by the runner in
   ascending order of `(m, h1, p1, replicate, h2, p2)`.
 - `baseline_id` is `m{m}_h{h1}_p{p1}`, with each float in its shortest round-trip
-  decimal form, for example `m1_h0.2_p0.4`.
+  decimal form, for example `m1_h0.25_p0.5`.
 
 ## 4. Run layout
 
@@ -131,29 +131,22 @@ One row per final network. Base graphs are not stored.
 | `intervention_seed` | integer | no | Seed used for phase 2 |
 | `n_A` | integer | no | Final number of nodes in `A` |
 | `n_B` | integer | no | Final number of nodes in `B` |
-| `n_isolated` | integer | no | Nodes of degree zero; must be `0` |
 | `n_edges` | integer | no | Number of edges |
 | `edges_cross` | integer | no | Edges between `A` and `B` |
 | `edges_within_A` | integer | no | Edges inside `A` |
 | `edges_within_B` | integer | no | Edges inside `B` |
 | `n_components` | integer | no | Number of connected components |
 | `largest_component_size` | integer | no | Size of the largest component |
-| `k_min` | integer | no | Minimum degree |
 | `k_max` | integer | no | Maximum degree |
 | `k_mean` | float | no | Mean degree |
-| `k_median` | float | no | Median degree |
-| `k_min_A` | integer | no | Minimum degree in `A` |
 | `k_max_A` | integer | no | Maximum degree in `A` |
 | `k_mean_A` | float | no | Mean degree in `A` |
-| `k_median_A` | float | no | Median degree in `A` |
-| `k_min_B` | integer | no | Minimum degree in `B` |
 | `k_max_B` | integer | no | Maximum degree in `B` |
 | `k_mean_B` | float | no | Mean degree in `B` |
-| `k_median_B` | float | no | Median degree in `B` |
 | `frac_A` | float | no | `n_A / N` |
 
-Medians are taken over node degrees. When the count is even, the median is the
-arithmetic mean of the two central order statistics.
+Degree minima and medians, per-group minima and medians, and the isolated-node
+count are model invariants checked by the test suite. They are not serialized.
 
 `baseline_id`, `replicate`, and `base_seed` identify `G0`. `base_seed` must be
 constant across all rows that share `(baseline_id, replicate)`.
@@ -222,16 +215,12 @@ Network values:
 
 - `n_A > 0` and `n_B > 0`.
 - `n_A + n_B = N`.
-- `n_isolated = 0`.
 - `n_edges = edges_cross + edges_within_A + edges_within_B`.
 - `k_mean = 2 * n_edges / N`.
 - `k_mean_A = (2 * edges_within_A + edges_cross) / n_A`.
 - `k_mean_B = (2 * edges_within_B + edges_cross) / n_B`.
 - `n_components >= 1` and `1 <= largest_component_size <= N`.
-- `k_min >= m`.
-- `k_min = min(k_min_A, k_min_B)` and `k_max = max(k_max_A, k_max_B)`.
-- `k_min_A >= m` and `k_min_B >= m`.
-- `k_min <= k_median <= k_max`, and the same per group.
+- `k_max = max(k_max_A, k_max_B)`.
 - `frac_A = n_A / N`.
 - `0 <= h1, h2 <= 1` and `0 <= p1, p2 <= 1`.
 - If `intervention_type = none`, then `h2 = h1` and `p2 = p1`.
@@ -331,16 +320,16 @@ For the full grid, each `baseline_id` partition holds
   "run_id": "PILOT__1a2b3c4d__s20261106",
   "config_name": "PILOT",
   "config_hash": "1a2b3c4d",
-  "model_version": "0.5.0",
-  "schema_version": "2.0",
+  "model_version": "0.6.0",
+  "schema_version": "3.0",
   "created_at": "2026-11-06T12:00:00Z",
   "git_commit": "0000000",
   "git_dirty": false,
   "master_seed": 20261106,
   "status": "completed",
   "parameters": {
-    "H": [0.0, 0.2, 0.5, 0.8, 1.0],
-    "P": [0.2, 0.4, 0.5, 0.6, 0.8],
+    "H": [0.1, 0.25, 0.5, 0.75, 0.9],
+    "P": [0.1, 0.25, 0.5, 0.75, 0.9],
     "M": [1, 2, 4],
     "Phi": [0.1, 0.15, 0.2, 0.25],
     "N1": 250,
@@ -367,7 +356,7 @@ For the full grid, each `baseline_id` partition holds
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     {
-      "path": "cascades/m1_h0.2_p0.4.csv.gz",
+      "path": "cascades/m1_h0.25_p0.5.csv.gz",
       "format": "csv",
       "compression": "gzip",
       "rows": 2500000,
@@ -388,12 +377,12 @@ For the full grid, each `baseline_id` partition holds
 `networks.csv`:
 
 ```csv
-network_id,baseline_id,replicate,intervention_type,control_network_id,h1,p1,h2,p2,m,N1,N2,N,base_seed,intervention_seed,n_A,n_B,n_isolated,n_edges,edges_cross,edges_within_A,edges_within_B,n_components,largest_component_size,k_min,k_max,k_mean,k_median,k_min_A,k_max_A,k_mean_A,k_median_A,k_min_B,k_max_B,k_mean_B,k_median_B,frac_A
-1,m1_h0.2_p0.4,1,none,,0.2,0.4,0.2,0.4,1,250,250,500,101,201,200,300,0,502,210,67,225,1,500,1,35,2.008,1.0,1,12,1.72,1.0,1,35,2.2,1.0,0.4
-2,m1_h0.2_p0.4,1,behavioral,1,0.2,0.4,0.8,0.4,1,250,250,500,101,202,200,300,0,502,80,120,302,1,500,1,35,2.008,1.0,1,12,1.6,1.0,1,35,2.28,1.0,0.4
+network_id,baseline_id,replicate,intervention_type,control_network_id,h1,p1,h2,p2,m,N1,N2,N,base_seed,intervention_seed,n_A,n_B,n_edges,edges_cross,edges_within_A,edges_within_B,n_components,largest_component_size,k_max,k_mean,k_max_A,k_mean_A,k_max_B,k_mean_B,frac_A
+1,m1_h0.25_p0.5,1,none,,0.25,0.5,0.25,0.5,1,250,250,500,101,201,250,250,1002,500,251,251,1,500,35,4.008,35,4.008,32,4.008,0.5
+2,m1_h0.25_p0.5,1,behavioral,1,0.25,0.5,0.75,0.5,1,250,250,500,101,202,250,250,1100,80,510,510,1,500,35,4.4,35,4.4,28,4.4,0.5
 ```
 
-`cascades/m1_h0.2_p0.4.csv.gz`, decompressed:
+`cascades/m1_h0.25_p0.5.csv.gz`, decompressed:
 
 ```csv
 network_id,seed_id,seed_group,seed_degree,seed_stage,seed_component_size,phi,S_N,S_A,S_B,S_N_rel,t_s,is_global

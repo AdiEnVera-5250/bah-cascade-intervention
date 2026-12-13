@@ -1,6 +1,6 @@
 # Roadmap
 
-**Version:** 0.1.0
+**Version:** 0.2.0
 **Status:** active
 **Last updated:** 2026-12-13
 
@@ -49,19 +49,22 @@ bah-cascade-intervention/
 │   ├── cascade.py
 │   ├── metrics.py
 │   ├── storage.py
-│   └── runner.py
+│   ├── runner.py
+│   └── benchmark.py
 ├── tests/
 │   ├── test_config.py
 │   ├── test_growth.py
 │   ├── test_cascade.py
 │   ├── test_metrics.py
 │   ├── test_storage.py
-│   └── test_runner.py
+│   ├── test_runner.py
+│   ├── test_rng.py
+│   └── test_benchmark.py
 ├── results/.gitignore
 └── reports/.gitignore
 ```
 
-`analysis.py` and `notebooks/analysis.ipynb` are added in Phase 3. `notebooks/` is
+`analysis.py` and `notebooks/analysis.ipynb` are added in Phase 4. `notebooks/` is
 a new top-level directory approved by this plan. The notebooks are committed
 without execution outputs unless an explicit authorization keeps them.
 
@@ -72,8 +75,8 @@ without execution outputs unless an explicit authorization keeps them.
 | 0. Repository baseline | completed | Coherent repo, no stale artifacts | `uv sync` works; clean tree |
 | 1. Deterministic core | completed | Correct networks and cascades | `ruff` and `pytest` green |
 | 2. Minimum functional pipeline | completed | Contract-valid run plus demo notebook | Smoke run validates; notebook runs |
-| 3. Descriptive analysis | pending | Answer the study questions | Reports generated from a validated run |
-| 4. Scale and final run | pending | Make 187.5M cascades viable | Throughput measured; `R` fixed; run complete |
+| 3. Scale and final run | pending | Make 187.5M cascades viable | Throughput measured; full run validates |
+| 4. Descriptive analysis | pending | Answer the study questions | Reports generated from a validated run; precision report |
 
 ### Phase 0 — Repository baseline
 
@@ -143,8 +146,8 @@ Tasks:
   `baseline_id`.
 - Integration test with `tmp_path` and a tiny configuration (`N1=20`, `N2=10`).
 - `DEMO` configuration: 100 replicates, `m=2`, `N1=250`, `N2=250`, `h1=0.5`,
-  `p1=0.2`, and phase-2 arms `(0.0, 0.2)`, the baseline `(0.5, 0.2)`, and
-  `(1.0, 0.2)`. The demo notebook extends these arms locally to the full
+  `p1=0.25`, and phase-2 arms `(0.10, 0.25)`, the baseline `(0.5, 0.25)`, and
+  `(0.90, 0.25)`. The demo notebook extends these arms locally to the full
   homophily grid without changing `config.py`.
 - `notebooks/demo.ipynb`.
 
@@ -164,10 +167,10 @@ Exit criteria:
 **File:** `notebooks/demo.ipynb`.
 
 **Configuration:** `DEMO` for the phase-1 parameters, sizes, and threshold, with
-100 replicates, `m=2`, `N1=250`, `N2=250`, `N=500`, `h1=0.5`, `p1=0.2`, and
+100 replicates, `m=2`, `N1=250`, `N2=250`, `N=500`, `h1=0.5`, `p1=0.25`, and
 `phi=0.15`. The notebook extends the phase-2 arms locally to the full homophily
-grid `h2 in {0.0, 0.2, 0.5, 0.8, 1.0}` with `p2 = p1 = 0.2`; the baseline
-`(0.5, 0.2)` sits in the center. `config.py` is not modified.
+grid `h2 in {0.10, 0.25, 0.50, 0.75, 0.90}` with `p2 = p1 = 0.25`; the baseline
+`(0.5, 0.25)` sits in the center. `config.py` is not modified by the notebook.
 
 **Content:**
 
@@ -186,7 +189,7 @@ grid `h2 in {0.0, 0.2, 0.5, 0.8, 1.0}` with `p2 = p1 = 0.2`; the baseline
 5. Draw a two-panel graph of per-`G0` summaries across the five arms. The left
    panel shows the per-network probability of a global cascade; the right panel
    shows the per-network mean `t_s` over global cascades only. The arms are
-   ordered by `h2`, so the baseline `(0.5, 0.2)` sits in the center. A network
+   ordered by `h2`, so the baseline `(0.5, 0.25)` sits in the center. A network
    with no global cascade has no conditional mean, so its line is broken at that
    arm; the black line is the mean across `G0` over the networks where the
    quantity is defined.
@@ -206,7 +209,7 @@ The notebook is a descriptive micro-experiment for integration testing. It uses
 the public functions directly, does not call the runner, and does not write a run.
 It therefore does not require a new value in the `design` field of
 `metadata.json`. The 500-node configuration is a demonstration outside the study
-design defined in `docs/model.md`; it does not implement the Phase 3 analyses.
+design defined in `docs/model.md`; it does not implement the Phase 4 analyses.
 
 **Dependencies:** `jupyter`, `nbclient`, `nbconvert`, and `scipy` are development
 dependencies for executing and validating the notebook. `scipy` is not imported
@@ -214,53 +217,60 @@ directly: `networkx.spring_layout` uses its sparse solver and optimizer for grap
 with 500 or more nodes, which is the size used by the notebook. They are recorded
 in `pyproject.toml` and `uv.lock`.
 
-### Phase 3 — Descriptive analysis
+### Phase 3 — Scale and final run
 
 **Status:** pending.
 
 Tasks:
 
-- `analysis.py`: load and validate a run; seed-level summaries; paired differences
-  `Delta S_N`; heatmaps; `phi*`; Watts `rho`; seed classes; clustering.
-- `notebooks/analysis.ipynb`: run the six analyses over a validated run and write
+- Use `src/bah_cascade/benchmark.py` and `notebooks/benchmark.ipynb` to measure
+  the current kernel and project the full design. Re-run them after any change to
+  the growth or cascade kernels.
+- Choose the execution strategy from the measured throughput: current kernel,
+  vectorized `numpy`, process-level parallelism, or a compiled kernel. A compiled
+  kernel requires explicit dependency approval.
+- Execute the full design with the provisional `R = 50` and record checksums and
+  wall-clock time.
+- Keep `R` provisional. The precision report in Phase 4 decides whether a second
+  run with a larger `R` is needed.
+
+Exit criteria:
+
+- Measured throughput and estimated wall-clock time are documented.
+- The full run validates against `docs/data-contracts.md`.
+- Artifacts remain outside git.
+
+### Phase 4 — Descriptive analysis
+
+**Status:** pending.
+
+Tasks:
+
+- `analysis.py`: load and validate a run; `Delta P(global)`; two-part cascade-size
+  summary; heatmaps; directional effects; Watts `rho` with explicit `NaN`
+  handling; seed classes; `phi*` as a secondary summary.
+- `notebooks/analysis.ipynb`: run the analyses over a validated run and write
   figures and tables to `reports/<run_id>/`.
+- Precision and coverage report at the level of `G0`: decide whether `R = 50`
+  supports the planned comparisons or whether an extension is required.
 - `docs/analysis-contracts.md` only if derived tables are persisted.
 
 Exit criteria:
 
 - The six analyses run on a validated run.
+- The precision report justifies `R = 50` or recommends an extension.
 - Outputs go only to `reports/`.
 - No generated artifacts are committed.
 
-### Phase 4 — Scale and final run
-
-**Status:** pending.
-
-Tasks:
-
-- Benchmark the cascade kernel on an `N=500` network: 500 seeds and 4 thresholds.
-- Extrapolate to 187.5M cascades and choose the execution strategy: current
-  kernel, vectorized `numpy`, or a compiled kernel. A compiled kernel requires
-  dependency approval.
-- Add process-level parallelism if needed.
-- Run the power analysis at the level of `G0` to fix `R`.
-- Execute the final design and record checksums and wall-clock time.
-
-Exit criteria:
-
-- Measured throughput and estimated wall-clock time are documented.
-- The final `R` is justified.
-- The full run validates against `docs/data-contracts.md`.
-- Artifacts remain outside git.
-
 ## 4. Feasibility gate
 
-The full design is 187.5 million cascades. Before optimizing, Phase 4 measures the
-real throughput of the Phase 2 kernel. The decision tree is:
+The full design is 187.5 million cascades. Phase 3 measures the real throughput of
+the Phase 2 kernel with the benchmark committed in Phase 2. The decision tree is:
 
-1. If the full run fits the available time, keep the simple kernel.
-2. If not, reduce `R` first; the model already treats `R` as provisional.
-3. If more speed is still required, parallelize by network or baseline.
+1. If the full run fits the available time, keep the current kernel.
+2. If not, add process-level parallelism by network or baseline.
+3. If more speed is still required, reduce `R` and record the deviation; the
+   analysis phase will report the resulting precision.
 4. Only then consider a compiled kernel, with explicit dependency approval.
 
 ## 5. Out of scope

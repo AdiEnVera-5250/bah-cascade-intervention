@@ -11,7 +11,7 @@ from bah_cascade.growth import GROUP_A, GROUP_B, Network
 
 @dataclass(frozen=True, slots=True)
 class NetworkMetrics:
-    """Network metrics required by ``networks.csv``."""
+    """Network-level metrics; the data contract persists a subset."""
 
     n_A: int
     n_B: int
@@ -70,7 +70,7 @@ def _degree_summary(degrees: np.ndarray) -> tuple[int, int, float, float]:
 
 
 def network_metrics(network: Network) -> NetworkMetrics:
-    """Compute every network-level metric in the data contract."""
+    """Compute every network-level metric, including those not persisted."""
     degrees = network.degrees()
     groups = network.groups
     n_nodes = network.n_nodes

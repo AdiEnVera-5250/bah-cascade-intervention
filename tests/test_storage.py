@@ -41,18 +41,12 @@ def _network_row(
             "n_edges": 29,
             "n_components": 1,
             "largest_component_size": 30,
-            "k_min": 1,
             "k_max": 7,
             "k_mean": 58 / 30,
-            "k_median": 1.0,
-            "k_min_A": 1,
             "k_max_A": 7,
             "k_mean_A": 1.5,
-            "k_median_A": 1.0,
-            "k_min_B": 1,
             "k_max_B": 7,
             "k_mean_B": 1.5,
-            "k_median_B": 1.0,
             "frac_A": 0.4,
         }
     )
@@ -91,6 +85,26 @@ def test_write_networks_uses_lf_without_bom_when_written(tmp_path: Path) -> None
     assert b"\r\n" not in data
     assert not data.startswith(b"\xef\xbb\xbf")
     assert data.endswith(b"\n")
+
+
+def test_write_networks_omits_construction_invariants_when_schema_is_three(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "networks.csv"
+
+    write_networks(path, [_network_row()])
+
+    header = path.read_text(encoding="utf-8").splitlines()[0].split(",")
+    removed = {
+        "n_isolated",
+        "k_min",
+        "k_median",
+        "k_min_A",
+        "k_median_A",
+        "k_min_B",
+        "k_median_B",
+    }
+    assert removed.isdisjoint(header)
 
 
 def test_write_cascades_is_byte_identical_when_written_twice(tmp_path: Path) -> None:

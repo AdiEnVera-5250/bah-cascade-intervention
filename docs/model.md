@@ -1,8 +1,8 @@
 # Model Specification
 
-**Version:** 0.5.0
+**Version:** 0.6.0
 **Status:** normative
-**Last updated:** 2026-11-10
+**Last updated:** 2026-12-13
 
 This document is the scientific source of truth for the project. If the code and
 this document disagree, this document prevails unless an ADR records an explicit
@@ -45,9 +45,9 @@ inference is deferred until the descriptive analysis is complete.
 | `R` | Number of independent base graphs per baseline |
 | `H`, `P`, `M` | Grids of homophily, proportion, and arriving edges |
 | `I` | Set of intervention pairs `((h1,p1),(h2,p2))`, defined separately for each `m` |
-| `\bar{S}_N(G)` | Mean of `S_N` over all seeds of network `G` for a fixed threshold |
-| `\tilde{S}_N(G)` | Median of `S_N` over all seeds of network `G` for a fixed threshold |
-| `Delta S_N` | Paired difference of a network-level summary (mean and/or median) between an intervened network and its control |
+| `P(global \mid G, \phi)` | Fraction of seeds of network `G` whose cascade is global at threshold `\phi` |
+| `\bar{t}_s^{global}(G, \phi)` | Mean of `t_s` over the global cascades of network `G` at threshold `\phi`; undefined when there are none |
+| `Delta P(global)` | Paired difference `P(global \mid G', \phi) - P(global \mid G, \phi)` between an intervened network and its control |
 
 Throughout the document, `A` is the group whose arrival probability is `p`, and
 `B` is the complementary group.
@@ -455,11 +455,11 @@ network. This is a property of the model, not a missing observation.
 ### 5.1 Factor grids
 
 $$
-H = \{0.0, 0.2, 0.5, 0.8, 1.0\},
+H = \{0.10, 0.25, 0.50, 0.75, 0.90\},
 $$
 
 $$
-P = \{0.2, 0.4, 0.5, 0.6, 0.8\},
+P = \{0.10, 0.25, 0.50, 0.75, 0.90\},
 $$
 
 $$
@@ -469,6 +469,14 @@ $$
 $$
 \Phi = \{0.10, 0.15, 0.20, 0.25\}.
 $$
+
+The two grids are identical, symmetric around `0.5`, and interior. The boundary
+values `0` and `1` remain part of the model and are exercised by the tests, but
+they are outside the main design. At `h1 = 1` the seed graph is disconnected into
+the two group components for every base graph, so paired comparisons with an
+`h1 = 1` control have a different structural interpretation from interior
+baselines; excluding only the upper boundary would make the grid asymmetric. The
+five values also match the homophily grid used by Neuhäuser et al. (2023).
 
 The pairs of `H x P` are 25. The arriving-edge count `m ∈ M` is a crossed factor,
 so a baseline is the triple `(h1, p1, m)` and there are `25 x 3 = 75` baselines.
@@ -501,8 +509,9 @@ generated separately for every base graph.
 
 - `N1 = 250`, `N2 = 250`, so `N = 500`.
 - `m0 = 2(m+2)`, with `m+2` seed nodes per group.
-- `R` independent base graphs per baseline. The pilot value is `R = 50`; the final
-  value is fixed by a power analysis at the level of `G0`.
+- `R` independent base graphs per baseline. The scale phase executes the design
+  with the provisional value `R = 50`; the analysis phase reports precision and
+  coverage at the level of `G0` and decides whether an extension is needed.
 
 For the main design, the number of networks is
 
@@ -526,10 +535,12 @@ which is 33,750 networks and 67.5 million cascades at `R = 50`. It is available 
 a cheaper option but is not the main design.
 
 The full design is computationally demanding. At 187.5 million cascades, the
-cascade engine must avoid one `networkx` object per cascade; a vectorized or
-compiled implementation is required. The pilot value `R = 50` is provisional and
-can be reduced if the measured throughput makes the full run impractical. The
-final value of `R` comes from a power analysis at the level of `G0`.
+cascade engine must avoid one `networkx` object per cascade. The benchmark in
+`src/bah_cascade/benchmark.py` and `notebooks/benchmark.ipynb` measures the
+current kernel and projects the full design. The scale phase uses that
+measurement to choose the execution strategy. The value `R = 50` is provisional;
+if the analysis phase finds insufficient precision, a second run with a larger
+`R` is required because `R` is part of the configuration hash.
 
 ### 5.4 Paired design
 
@@ -540,28 +551,36 @@ For each baseline `(h1, p1, m)` and each replicate `r`, generate a base graph
 - every intervened network `G'^(r)_{h2,p2}` by continuing growth with `(h2, p2)`
   for `N2` nodes.
 
-The paired difference at the network level is
+The primary response is the network-level probability of a global cascade,
 
 $$
-\Delta \bar{S}_N = \bar{S}_N(G') - \bar{S}_N(G),
+P(global \mid G, \phi) = \frac{1}{N} \sum_{s \in V(G)}
+\mathbf{1}\{S_N(G; s, \phi) > N/2\},
 $$
 
-where
+and its paired difference
 
 $$
-\bar{S}_N(G) = \frac{1}{N} \sum_{s \in V(G)} S_N(G; s, \phi)
+\Delta P(global) = P(global \mid G', \phi) - P(global \mid G, \phi).
 $$
 
-is the mean cascade size over all seeds for a fixed threshold `phi`. The median
-counterpart is
+`Delta P(global)` is reported first for every baseline, intervention cell, and
+threshold. It does not assume a parametric form for the cascade-size distribution
+and is therefore robust to the bimodality documented in Section 7.2.
+
+For the stopping time, the network-level summary is conditional on global
+cascades:
 
 $$
-\tilde{S}_N(G) = \operatorname{median}\{ S_N(G; s, \phi) : s \in V(G) \},
+\bar{t}_s^{global}(G, \phi) = \frac{1}{|C_{global}(G, \phi)|}
+\sum_{s \in C_{global}(G, \phi)} t_s(G; s, \phi),
 $$
 
-and `Delta \tilde{S}_N = \tilde{S}_N(G') - \tilde{S}_N(G)`. The same definitions
-apply to `t_s`, `S_A`, and `S_B`. The analysis reports differences of means and
-differences of medians.
+where `C_global` is the set of seeds whose cascade is global. When `C_global` is
+empty, the conditional summary is undefined, not zero, and the number of global
+cascades is reported alongside. The group-active counts `S_A` and `S_B` remain
+available for descriptive composition analyses, but they are not primary paired
+outcomes.
 
 The unit of replication is `G0`, not the intervention cell. All intervened networks
 derived from the same `G0` share phase 1 and the same control, so their paired
@@ -597,14 +616,18 @@ cascade stream is required.
 
 ### 6.1 Network metrics
 
-For every final network:
+For every final network, the run records:
 
 - number of nodes `N` and number of edges `E`;
 - group sizes `n_A`, `n_B`;
-- maximum, minimum, mean, and median degree, overall and per group:
-  `k_max`, `k_min`, `k_mean`, `k_median`, and the corresponding `A` and `B`
-  versions;
-- number of cross-group edges and number of within-group edges.
+- maximum and mean degree, overall and per group: `k_max`, `k_mean`, and the
+  corresponding `A` and `B` versions;
+- number of cross-group edges and number of within-group edges;
+- number of connected components and size of the largest component.
+
+The minimum and median degree, the per-group minima and medians, and the number
+of isolated nodes remain model invariants. They are checked in the test suite,
+not persisted in `networks.csv`.
 
 ### 6.2 Cascade metrics
 
@@ -631,14 +654,15 @@ The exact CSV columns, types, and `schema_version` belong to
 
 ### 6.4 Aggregation
 
-For a fixed network and threshold, the seed-level distribution of `S_N`, `t_s`,
-`S_A`, and `S_B` is summarized by mean, median, first and third quartiles, and the
-fraction of seeds that produce a global cascade. Within-network summaries use all
-`N` seeds.
+For a fixed network and threshold, the primary summary is the fraction of seeds
+that produce a global cascade, `P(global)`. The size distribution is summarized by
+the two-part scheme in Section 7.2. The stopping time is summarized only over the
+global cascades, as `\bar{t}_s^{global}`, with the number of global cascades
+reported alongside. Within-network summaries use all `N` seeds.
 
-For paired comparisons, the response is the paired difference of the network-level
-means defined in Section 5.4. The distribution of these differences is summarized
-over the `R` base graphs by mean and median.
+For paired comparisons, the primary response is `Delta P(global)` defined in
+Section 5.4. Its distribution over the `R` base graphs is summarized by mean and
+median.
 
 For probabilities of global cascades, the frequency is pooled over the relevant
 set of `(G0, seed)` pairs. When a per-network fraction is reported, it is the
@@ -651,17 +675,38 @@ All analyses are descriptive. They report means, medians, correlations, and visu
 summaries of paired differences without modeling the dependence structure
 explicitly. Formal inference is a later stage.
 
-### 7.1 Heatmap of paired differences
+### 7.1 Paired effect on global-cascade probability
 
-For each baseline `(h1, p1, m)`, each intervention cell, and each threshold `phi`,
-compute the mean and median of `Delta S_N` over the `R` base graphs. Display one
-figure per baseline, with `h2` on the rows, `p2` on the columns, and one panel per
-`phi`. Every cell of the main intervention set is filled, so the map is complete
-except for the control cell `(h2, p2) = (h1, p1)`, which is shown as the zero
-reference. The behavioral and size profiles are also reported as one-dimensional
-plots over `h2` and `p2`, respectively.
+For each baseline `(h1, p1, m)`, each intervention cell, and each threshold
+`phi`, compute the mean and median of `Delta P(global)` over the `R` base graphs.
+Display one figure per baseline, with `h2` on the rows, `p2` on the columns, and
+one panel per `phi`. Every cell of the main intervention set is filled, so the
+map is complete except for the control cell `(h2, p2) = (h1, p1)`, which is shown
+as the zero reference. The behavioral and size profiles are also reported as
+one-dimensional plots over `h2` and `p2`, respectively.
 
-### 7.2 Watts heuristic
+This is the primary analysis. The remaining analyses are secondary and serve to
+characterize the mechanism behind `Delta P(global)`.
+
+### 7.2 Cascade-size distribution
+
+The seed-level distribution of `S_N` is bimodal in the demo, so the analysis does
+not reduce it to a mean or a median. For every network and threshold it reports a
+two-part summary:
+
+- `P(global)`, the weight of the upper mode;
+- the mean and median of `S_N / N` among the non-global cascades;
+- the mean and median of `S_N / N` among the global cascades;
+- the fraction of cascades with `0.1 < S_N / N < 0.5`, a descriptive measure of
+  intermediate mass; the band is fixed in advance and is not tuned per cell.
+
+A component is undefined when its conditioning set is empty, and the number of
+cascades contributing to each component is reported. The summary preserves the
+location of both modes without assuming a parametric mixture. No mixture model is
+fitted in the descriptive phase; a two-part regression is a possible later
+extension, not part of this plan.
+
+### 7.3 Watts heuristic
 
 The heuristic predicts the relative sensitivity to mean-degree versus
 maximum-degree seeds by the degree ratio
@@ -682,51 +727,33 @@ cell for a fixed `phi`. The mean-degree class contains all nodes whose degree is
 closest to `k_mean`; the maximum-degree class contains all nodes of degree
 `k_max`. Ties are averaged, not broken by identifier.
 
-The signed error is `e = rho - rho_hat`, and the absolute error is `|e|`. If the
-denominator of `rho` is zero, `rho = NaN` and the number of contributing networks
-is reported. The invariant `k_max >= m > 0` does not prevent this case, because the
-denominator is a cascade probability, not a degree.
+The analysis reports the ratio `rho` and both probabilities, with the number of
+contributing networks and seeds. Each cell is preprocessed explicitly: `rho` is
+computed only when the denominator `P_max` is positive. If `P_max = 0`, `rho` is
+`NaN` and is displayed as undefined, not replaced by zero or imputed. The
+invariant `k_max >= m > 0` does not prevent this case, because the denominator is
+a cascade probability, not a degree. Coverage is reported for every cell.
 
+The signed error is `e = rho - rho_hat`, and the absolute error is `|e|`.
 Display one figure per `(h1, h2)` pair, with `m` as panels, `p1` on the rows,
 `p2` on the columns, and color given by the mean error over `R` and `phi`. Repeat
 per threshold if the error depends strongly on `phi`.
 
-### 7.3 Clustering of cascade regimes
-
-Two separate clusterings are performed, because the coordinates are not
-independent. Since `S_N = S_A + S_B`, the group-active counts carry the same
-information as the total once the split is known.
-
-- **Dynamics:** feature vector `(S_N, t_s)` per network and threshold, averaged
-  over seeds.
-- **Composition:** feature vector `(S_A, S_B)` per network and threshold, averaged
-  over seeds.
-
-For each clustering: standardize each coordinate, apply PCA and retain enough
-components to explain at least 80% of the variance, apply k-means for
-`k ∈ {2, ..., 10}`, and choose `k` by the silhouette score. Check stability by
-re-running the procedure on random subsets of the base graphs with a recorded
-seed. Because the cluster labels are arbitrary, stability is measured by whether
-the same cells co-cluster with the same neighbors, not by label identity. Cells
-derived from the same `G0` are correlated, so cluster membership is a descriptive
-summary, not independent evidence.
-
-Characterize the clusters by the parameters of their cells `(h1, p1, h2, p2, phi,
-m)` and by their position on the `(S_N, t_s)` or `(S_A, S_B)` axes.
-
 ### 7.4 Directional effect of the intervention
 
 Use `Delta h = h2 - h1` and `Delta p = p2 - p1`. For each pair and each `phi`,
-compute the mean and median of `Delta S_N` over `R` and over seeds. Display a
-heatmap with `Delta h` on the rows, `Delta p` on the columns, and one panel per
+compute the mean and median of `Delta P(global)` over the `R` base graphs. Display
+a heatmap with `Delta h` on the rows, `Delta p` on the columns, and one panel per
 `(m, phi)` pair. The behavioral and size interventions lie on the axes
 `Delta p = 0` and `Delta h = 0`, while the mixed interventions fill the interior
 of the map.
 
 As a single-number summary, report Pearson and Spearman correlations between
-`Delta h` and `Delta S_N`, and between `Delta p` and `Delta S_N`, for each `phi`.
-Repeat for `Delta t_s`, `Delta S_A`, and `Delta S_B`. These correlations are
-descriptive and are not interpreted as causal effects.
+`Delta h` and `Delta P(global)`, and between `Delta p` and `Delta P(global)`, for
+each `phi`. The conditional stopping time `\bar{t}_s^{global}` is a secondary
+outcome and is reported only where both members of a pair have at least one
+global cascade. These correlations are descriptive and are not interpreted as
+causal effects.
 
 ### 7.5 Cascade probability by seed class and group
 
@@ -771,6 +798,11 @@ If the probability does not cross `0.5` within `Phi`, or if `P_hi = P_lo`, the
 critical threshold is reported as not identified. If the probability crosses more
 than once, the first crossing is used.
 
+With only four thresholds, `phi^*` is a coarse linear interpolation and has low
+robustness. The analysis reports `P(global \mid phi)` at the four grid points
+first and treats `phi^*` as a secondary descriptive summary. No extrapolation
+outside `Phi` is attempted.
+
 Display one figure per baseline, with `h2` on the rows, `p2` on the columns, and
 color given by `phi^*`. The displacement relative to the control cell summarizes
 how the intervention shifts the critical threshold: a smaller `phi^*` means the
@@ -787,15 +819,19 @@ network is easier to cascade, and a larger `phi^*` means it is harder.
 | D5 | The main design uses a homogeneous threshold | Avoids a second source of randomness; heterogeneous thresholds are a robustness check |
 | D6 | Seeds are enumerated exhaustively, one node per cascade | Captures the full seed-level distribution at `N = 500` |
 | D7 | Paired differences are computed at the network level | Phase-2 nodes are not the same node across intervention cells |
-| D8 | `h1 = h2 = 1` is kept in the design, with structural zeros documented | The regime is scientifically meaningful even when global cascades are impossible |
+| D8 | The main design uses the interior, symmetric grids `H = P = {0.10, 0.25, 0.50, 0.75, 0.90}`; `h = 0` and `h = 1` remain supported but are outside the main design | Avoids structurally disconnected `h1 = 1` baselines in paired comparisons, keeps the grid symmetric, and matches the reference grid |
 | D9 | Degree-class ties are averaged, not broken by identifier | Deterministic and does not discard information |
 | D10 | The Watts heuristic reports `NaN` when its denominator is zero | Keeps the analysis honest about undefined ratios |
+| D11 | The primary paired outcome is `Delta P(global)` | Robust to the bimodal cascade-size distribution and directly interpretable |
+| D12 | Cascade-size distributions are summarized by a two-part scheme, not a parametric mixture | Preserves both modes without unstable assumptions in cells with structural zeros |
+| D13 | Degree minima and medians and the isolated-node count are validated in tests but not serialized | They are construction invariants or low-information summaries, not analysis variables |
+| D14 | Clustering of cascade regimes is not part of the analysis plan | It was the least interpretable analysis and required an additional dependency |
 
 ## 9. Open items
 
 - Heterogeneous thresholds, distribution `f`, restricted robustness subset.
 - Formal inference with mixed-effects models or cluster-robust errors.
-- Final value of `R` from the power analysis at the level of `G0`.
+- Precision report and possible extension of `R` after the run at `R = 50`.
 - Efficient implementation of the cascade engine for 187.5 million cascades.
 
 ## 10. References
