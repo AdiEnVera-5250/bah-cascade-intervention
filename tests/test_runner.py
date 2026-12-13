@@ -6,7 +6,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from bah_cascade.config import SMOKE
+from bah_cascade.config import SMOKE, CascadeConfig, DesignConfig, NetworkConfig
 from bah_cascade.runner import run
 from bah_cascade.storage import (
     ContractError,
@@ -21,6 +21,16 @@ from bah_cascade.storage import (
 )
 
 SEED = 20261108
+PARALLEL = DesignConfig(
+    name="PARALLEL",
+    h_values=(0.2, 0.8),
+    p_values=(0.4,),
+    network=NetworkConfig(n1=20, n2=10, m_values=(1,)),
+    cascade=CascadeConfig(phi_values=(0.15,)),
+    replicates=1,
+    design="custom",
+    interventions=((0.4, 0.4),),
+)
 
 
 def _run_smoke(tmp_path: Path, seed: int = SEED) -> Path:
@@ -166,3 +176,45 @@ def test_run_writes_one_row_per_seed_and_threshold_when_smoke_config(
 
     assert len(frame) == 2 * 30 * 1
     assert frame.groupby(["network_id", "seed_id"]).size().eq(1).all()
+
+
+def test_run_writes_byte_identical_artifacts_when_workers_are_two(tmp_path: Path) -> None:
+    serial = run(SEED, PARALLEL, tmp_path / "serial", workers=1)
+    parallel = run(SEED, PARALLEL, tmp_path / "parallel", workers=2)
+
+    assert (serial / "networks.csv").read_bytes() == (parallel / "networks.csv").read_bytes()
+    partitions = sorted((serial / "cascades").glob("*.csv.gz"))
+    assert len(partitions) == 2
+    for partition in partitions:
+        assert partition.read_bytes() == (parallel / "cascades" / partition.name).read_bytes()
+
+
+def test_run_writes_a_valid_run_when_workers_are_two(tmp_path: Path) -> None:
+    run_dir = run(SEED, PARALLEL, tmp_path, workers=2)
+
+    report = validate_run(run_dir)
+
+    assert report.networks == 4
+    assert report.cascades == 4 * 30 * 1
+
+
+def test_run_rebuilds_one_partition_when_workers_resume_a_missing_partition(
+    tmp_path: Path,
+) -> None:
+    run_dir = run(SEED, PARALLEL, tmp_path, workers=2)
+    partitions = sorted((run_dir / "cascades").glob("*.csv.gz"))
+    partitions[0].unlink()
+    metadata = read_metadata(run_dir)
+    metadata["status"] = "running"
+    write_metadata(run_dir / "metadata.json", metadata)
+
+    run(SEED, PARALLEL, tmp_path, workers=2)
+
+    frame = read_networks(run_dir / "networks.csv")
+    assert frame["network_id"].tolist() == [1, 2, 3, 4]
+    assert validate_run(run_dir).cascades == 120
+
+
+def test_run_rejects_workers_below_one_when_called(tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        run(SEED, SMOKE, tmp_path, workers=0)

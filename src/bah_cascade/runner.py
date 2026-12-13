@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import platform
 import subprocess
+import tempfile
 import time
 from collections.abc import Iterator
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
@@ -35,6 +38,9 @@ from bah_cascade.storage import (
 )
 
 _GIT_ROOT = Path(__file__).resolve().parents[2]
+_WORKER_THREAD_VARIABLES = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +57,17 @@ class _NetworkSpec:
     control_network_id: int | None
     base_seed: int
     intervention_seed: int
+
+
+@dataclass(frozen=True, slots=True)
+class _BaselineResult:
+    """Completed work for one baseline, returned by a worker process."""
+
+    relative: str
+    cascade_rows: int
+    sha256: str
+    network_rows: tuple[dict[str, Any], ...]
+    seconds: float
 
 
 def _intervention_type(h1: float, p1: float, h2: float, p2: float) -> str:
@@ -192,12 +209,13 @@ def _cascade_rows(
             }
 
 
-def _baseline_rows(
+def _baseline_cascades(
     config: DesignConfig,
-    specs: list[_NetworkSpec],
-    networks_path: Path,
-    completed: set[int],
+    specs: tuple[_NetworkSpec, ...],
+    completed: frozenset[int],
+    network_rows: list[dict[str, Any]],
 ) -> Iterator[dict[str, Any]]:
+    """Yield the cascade rows of one baseline and collect its network rows."""
     by_replicate: dict[int, list[_NetworkSpec]] = {}
     for spec in specs:
         by_replicate.setdefault(spec.replicate, []).append(spec)
@@ -223,17 +241,70 @@ def _baseline_rows(
             )
             metrics = network_metrics(network)
             if spec.network_id not in completed:
-                append_networks(
-                    networks_path,
-                    [_network_row(spec, network, metrics, config.network.n1, config.network.n2)],
+                network_rows.append(
+                    _network_row(spec, network, metrics, config.network.n1, config.network.n2)
                 )
-                completed.add(spec.network_id)
             yield from _cascade_rows(
                 spec,
                 network,
                 config.cascade.phi_values,
                 config.network.n1,
             )
+
+
+def _execute_baseline(
+    run_dir: Path,
+    config: DesignConfig,
+    specs: tuple[_NetworkSpec, ...],
+    completed: frozenset[int],
+) -> _BaselineResult:
+    """Write one cascade partition and report the rows of its networks.
+
+    The function runs in a worker process and touches only its own partition, so
+    workers never share files. ``write_cascades`` replaces the partition
+    atomically, which keeps an interrupted run visible but never half-written.
+    """
+    started = time.monotonic()
+    baseline = baseline_id(specs[0].m, specs[0].h1, specs[0].p1)
+    partition = run_dir / "cascades" / f"{baseline}.csv.gz"
+    network_rows: list[dict[str, Any]] = []
+    cascade_rows = write_cascades(
+        partition,
+        _baseline_cascades(config, specs, completed, network_rows),
+    )
+    return _BaselineResult(
+        relative=partition.relative_to(run_dir).as_posix(),
+        cascade_rows=cascade_rows,
+        sha256=sha256_file(partition),
+        network_rows=tuple(network_rows),
+        seconds=time.monotonic() - started,
+    )
+
+
+def _configure_worker_threads() -> None:
+    """Force one BLAS thread in every worker before it imports numpy."""
+    for name in _WORKER_THREAD_VARIABLES:
+        os.environ[name] = "1"
+
+
+def _sort_networks_file(path: Path) -> None:
+    """Sort the resume manifest by ``network_id`` in place, atomically."""
+    if not path.exists() or path.stat().st_size == 0:
+        return
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        header = handle.readline()
+        rows = handle.readlines()
+    rows.sort(key=lambda row: int(row.split(",", 1)[0]))
+    descriptor, name = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
+    temporary = Path(name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as handle:
+            handle.write(header)
+            handle.writelines(rows)
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def _package_version(name: str) -> str:
@@ -395,15 +466,34 @@ def _ordered_entries(entries: dict[str, dict[str, Any]]) -> list[dict[str, Any]]
     ]
 
 
-def run(seed: int, config: DesignConfig, output_dir: str | Path) -> Path:
+def run(
+    seed: int,
+    config: DesignConfig,
+    output_dir: str | Path,
+    *,
+    workers: int = 1,
+) -> Path:
     """Execute a configured run and return its directory.
 
     The runner writes directly to ``<output_dir>/<run_id>`` and uses
     ``metadata.status`` to mark running, completed, or failed executions.
     ``networks.csv`` is the resume manifest.
+
+    ``workers`` is the number of baseline processes. Every baseline writes its
+    own partition, so workers never share a file; the parent process is the only
+    writer of ``metadata.json`` and ``networks.csv``. Network rows are merged in
+    completion order and sorted by ``network_id`` before the run is marked
+    completed, so the artifacts are byte-identical to a serial run.
+
+    On Windows the start method is ``spawn``. A script that passes
+    ``workers > 1`` must guard its entry point with
+    ``if __name__ == "__main__":`` so that worker interpreters can import it
+    without executing the run again.
     """
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
         raise ValueError("seed must be a non-negative integer")
+    if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1:
+        raise ValueError("workers must be a positive integer")
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -437,35 +527,86 @@ def run(seed: int, config: DesignConfig, output_dir: str | Path) -> Path:
         if isinstance(entry, dict) and "path" in entry
     }
     partition_rows: dict[str, int] = {}
+    logger.info(
+        "run %s: %d networks, %d cascades, %d worker(s)",
+        run_dir.name,
+        networks_expected,
+        cascades_expected,
+        workers,
+    )
+
+    order = tuple(_group_by_baseline(specs).items())
+    pending: list[tuple[_NetworkSpec, ...]] = []
+    for (m, h1, p1), baseline_specs in order:
+        baseline = baseline_id(m, h1, p1)
+        partition = run_dir / "cascades" / f"{baseline}.csv.gz"
+        relative = partition.relative_to(run_dir).as_posix()
+        all_completed = all(spec.network_id in completed for spec in baseline_specs)
+        if all_completed and partition.exists():
+            if relative in entries:
+                partition_rows[relative] = int(entries[relative]["rows"])
+            else:
+                partition_rows[relative] = count_rows(partition)
+                entries[relative] = _file_entry(run_dir, partition, partition_rows[relative])
+        else:
+            pending.append(tuple(baseline_specs))
+
+    def record(result: _BaselineResult) -> None:
+        if result.network_rows:
+            append_networks(networks_path, result.network_rows)
+            completed.update(int(row["network_id"]) for row in result.network_rows)
+        partition_rows[result.relative] = result.cascade_rows
+        entries[result.relative] = {
+            "path": result.relative,
+            "format": "csv",
+            "compression": "gzip",
+            "rows": result.cascade_rows,
+            "sha256": result.sha256,
+        }
+        metadata["counts"]["networks_written"] = len(completed)
+        metadata["counts"]["cascades_written"] = sum(partition_rows.values())
+        metadata["files"] = _ordered_entries(entries)
+        write_metadata(run_dir / "metadata.json", metadata)
+        logger.info(
+            "baseline %s: %d cascade rows in %.1f s (%d/%d networks)",
+            result.relative,
+            result.cascade_rows,
+            result.seconds,
+            len(completed),
+            networks_expected,
+        )
 
     try:
-        for (m, h1, p1), baseline_specs in _group_by_baseline(specs).items():
-            baseline = baseline_id(m, h1, p1)
-            partition = run_dir / "cascades" / f"{baseline}.csv.gz"
-            relative = partition.relative_to(run_dir).as_posix()
-            all_completed = all(spec.network_id in completed for spec in baseline_specs)
-
-            if all_completed and partition.exists():
-                if relative in entries:
-                    partition_rows[relative] = int(entries[relative]["rows"])
-                else:
-                    partition_rows[relative] = count_rows(partition)
-                    entries[relative] = _file_entry(run_dir, partition, partition_rows[relative])
-            else:
-                if partition.exists():
-                    partition.unlink()
-                rows = write_cascades(
-                    partition,
-                    _baseline_rows(config, baseline_specs, networks_path, completed),
+        if workers == 1:
+            for baseline_specs in pending:
+                record(
+                    _execute_baseline(
+                        run_dir,
+                        config,
+                        baseline_specs,
+                        frozenset(completed),
+                    )
                 )
-                partition_rows[relative] = rows
-                entries[relative] = _file_entry(run_dir, partition, rows)
+        else:
+            _configure_worker_threads()
+            executor = ProcessPoolExecutor(max_workers=workers)
+            try:
+                futures = {
+                    executor.submit(
+                        _execute_baseline,
+                        run_dir,
+                        config,
+                        baseline_specs,
+                        frozenset(completed),
+                    )
+                    for baseline_specs in pending
+                }
+                for future in as_completed(futures):
+                    record(future.result())
+            finally:
+                executor.shutdown(wait=False, cancel_futures=True)
 
-            metadata["counts"]["networks_written"] = len(completed)
-            metadata["counts"]["cascades_written"] = sum(partition_rows.values())
-            metadata["files"] = _ordered_entries(entries)
-            write_metadata(run_dir / "metadata.json", metadata)
-
+        _sort_networks_file(networks_path)
         if len(completed) != networks_expected:
             raise ContractError("not every network was written")
         entries["networks.csv"] = _file_entry(
