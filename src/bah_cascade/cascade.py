@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.sparse import csr_matrix
 
 from bah_cascade.growth import GROUP_A, GROUP_B, Network
 
@@ -69,6 +70,69 @@ def _simulate(
     )
 
 
+def _adjacency(network: Network) -> csr_matrix:
+    """Return the symmetric adjacency matrix of ``network`` as sparse float."""
+    n_nodes = network.n_nodes
+    values = np.ones(network.indices.size, dtype=np.float32)
+    return csr_matrix(
+        (
+            values,
+            network.indices.astype(np.int64),
+            network.indptr.astype(np.int64),
+        ),
+        shape=(n_nodes, n_nodes),
+    )
+
+
+def _simulate_all_seeds_batched(
+    network: Network,
+    phi: float,
+    degrees: np.ndarray,
+    thresholds: np.ndarray,
+) -> tuple[CascadeResult, ...]:
+    """Run every seed at once as one row of a seed-by-node boolean matrix.
+
+    Each row evolves independently under the same synchronous rule, so the
+    batched result is identical to ``_simulate`` for every seed. The sharing
+    removes the per-cascade Python overhead: one sparse product per step
+    produces the active-neighbor count of every node under every seed.
+    """
+    n_nodes = network.n_nodes
+    adjacency = _adjacency(network)
+    active = np.eye(n_nodes, dtype=bool)
+    active_as_float = np.empty((n_nodes, n_nodes), dtype=np.float32)
+    last_step = np.zeros(n_nodes, dtype=np.int32)
+    step = 0
+
+    while True:
+        step += 1
+        np.copyto(active_as_float, active)
+        counts = (adjacency @ active_as_float.T).T
+        newly_active = (~active) & (degrees > 0) & (counts >= thresholds)
+        changed = newly_active.any(axis=1)
+        if not changed.any():
+            break
+        active |= newly_active
+        last_step[changed] = step
+
+    s_n = active.sum(axis=1)
+    s_a = active[:, network.groups == GROUP_A].sum(axis=1)
+    group_a = np.asarray(s_a, dtype=np.int64)
+    group_b = np.asarray(s_n, dtype=np.int64) - group_a
+    return tuple(
+        CascadeResult(
+            seed_id=seed_id,
+            phi=phi,
+            S_N=int(s_n[seed_id]),
+            S_A=int(group_a[seed_id]),
+            S_B=int(group_b[seed_id]),
+            t_s=int(last_step[seed_id]),
+            is_global=2 * int(s_n[seed_id]) > n_nodes,
+        )
+        for seed_id in range(n_nodes)
+    )
+
+
 def run_cascade(network: Network, seed_id: int, phi: float) -> CascadeResult:
     """Run one synchronous cascade from ``seed_id`` at threshold ``phi``."""
     _validate_phi(phi)
@@ -84,6 +148,4 @@ def simulate_all_seeds(network: Network, phi: float) -> tuple[CascadeResult, ...
     _validate_phi(phi)
     degrees = network.degrees()
     thresholds = np.ceil(phi * degrees).astype(np.int32)
-    return tuple(
-        _simulate(network, seed_id, phi, degrees, thresholds) for seed_id in range(network.n_nodes)
-    )
+    return _simulate_all_seeds_batched(network, phi, degrees, thresholds)

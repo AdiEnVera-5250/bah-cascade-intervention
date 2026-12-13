@@ -1,7 +1,10 @@
 """Tests for synchronous threshold cascades."""
 
+import pytest
+
 from bah_cascade.cascade import run_cascade, simulate_all_seeds
-from bah_cascade.growth import GROUP_A, GROUP_B, Network, _to_network
+from bah_cascade.growth import GROUP_A, GROUP_B, Network, _to_network, grow_phase1
+from bah_cascade.rng import base_seed, make_rng
 
 
 def _network_from_edges(
@@ -145,3 +148,48 @@ def test_cascade_activates_when_active_neighbors_reach_ceiling() -> None:
 
     assert result.S_N == 5
     assert result.t_s == 3
+
+
+@pytest.mark.parametrize("phi", [0.0, 1.0])
+def test_simulate_all_seeds_matches_single_seed_runs_when_threshold_is_boundary(
+    phi: float,
+) -> None:
+    network = _network_from_edges(
+        4,
+        [(0, 1), (1, 2), (2, 3)],
+        [GROUP_A, GROUP_B, GROUP_A, GROUP_B],
+    )
+
+    results = simulate_all_seeds(network, phi)
+    expected = [run_cascade(network, seed_id, phi) for seed_id in range(network.n_nodes)]
+
+    assert results == tuple(expected)
+
+
+def test_simulate_all_seeds_matches_single_seed_runs_when_network_is_disconnected() -> None:
+    network = _network_from_edges(
+        4,
+        [(0, 1), (2, 3)],
+        [GROUP_A, GROUP_B, GROUP_A, GROUP_B],
+    )
+
+    results = simulate_all_seeds(network, 0.5)
+    expected = [run_cascade(network, seed_id, 0.5) for seed_id in range(network.n_nodes)]
+
+    assert results == tuple(expected)
+
+
+@pytest.mark.parametrize("phi", [0.10, 0.25])
+def test_simulate_all_seeds_matches_single_seed_runs_when_network_is_grown(phi: float) -> None:
+    network = grow_phase1(
+        2,
+        0.5,
+        0.25,
+        20,
+        make_rng(base_seed(20261106, 2, 0.5, 0.25, 1)),
+    )
+
+    results = simulate_all_seeds(network, phi)
+    expected = [run_cascade(network, seed_id, phi) for seed_id in range(network.n_nodes)]
+
+    assert results == tuple(expected)
