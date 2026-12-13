@@ -18,7 +18,8 @@ live in `docs/model.md`, Section 8. Artifact details live in
 - `config.py` holds named, immutable configurations. No external config parser.
 - `numpy` and `pandas` may be used across the core, storage, runner, and
   analysis layers; `matplotlib` is used for reporting and notebooks;
-  `networkx` is used for drawing and test cross-checks.
+  `networkx` is used for drawing and test cross-checks; `scipy.sparse` provides
+  the batched cascade kernel.
 - Current dependencies are kept. New dependencies require explicit approval.
 - The runner is the only writer of `results/`; analysis writes only to `reports/`.
 - Notebook execution outputs are committed only with explicit authorization for
@@ -211,11 +212,12 @@ It therefore does not require a new value in the `design` field of
 `metadata.json`. The 500-node configuration is a demonstration outside the study
 design defined in `docs/model.md`; it does not implement the Phase 4 analyses.
 
-**Dependencies:** `jupyter`, `nbclient`, `nbconvert`, and `scipy` are development
-dependencies for executing and validating the notebook. `scipy` is not imported
-directly: `networkx.spring_layout` uses its sparse solver and optimizer for graphs
-with 500 or more nodes, which is the size used by the notebook. They are recorded
-in `pyproject.toml` and `uv.lock`.
+**Dependencies:** `jupyter`, `nbclient`, and `nbconvert` are development
+dependencies for executing and validating the notebook. The notebook does not
+import `scipy`: `networkx.spring_layout` uses its sparse solver and optimizer for
+graphs with 500 or more nodes, which is the size used by the notebook. `scipy` is
+now a runtime dependency because the batched cascade kernel uses `scipy.sparse`;
+see Phase 3. All of them are recorded in `pyproject.toml` and `uv.lock`.
 
 ### Phase 3 — Scale and final run
 
@@ -233,6 +235,35 @@ Tasks:
   wall-clock time.
 - Keep `R` provisional. The precision report in Phase 4 decides whether a second
   run with a larger `R` is needed.
+
+**Measurements (2026-12-13, authoring machine: Python 3.14.0, numpy 2.5.4,
+scipy 1.18.1, Windows 10, 4 logical CPUs and 2 physical cores):**
+
+- Sample: 60 networks and 120,000 cascades, replicate 1 of every sampled
+  stratum.
+- Scalar kernel: 185.2 s (1.54 ms per cascade); projected full design 80.12 h
+  on one process.
+- Batched kernel: 9.2 s; projected full design 3.82 h on one process. The sample
+  spent about 8.3 s on cascades, 0.34 s on phase 1, 0.42 s on phase 2, and 0.25 s
+  on network metrics.
+- Throughput by threshold with the batched kernel: 20,353, 14,251, 12,533, and
+  14,449 cascades per second at `phi` = 0.10, 0.15, 0.20, and 0.25. Cost now
+  follows the number of synchronous steps rather than cascade size: the smallest
+  threshold spreads in a few steps, the largest dies quickly, and intermediate
+  thresholds need the most steps.
+- Serialization is outside the benchmark. A probe measured about 92,700 cascade
+  rows per second, so 187.5 million rows add about 0.6 h. `validate_run`
+  re-reads and hashes every artifact, which adds roughly 10 min.
+- Process scaling is linear in the projection: 1.91 h with 2 workers and 0.96 h
+  with 4. With two physical cores, the realistic expectation is about 2 h with
+  4 workers.
+- End-to-end check: `DEMO` (300 networks and 150,000 cascades) took 17.3 s
+  serial, and a two-worker run produced byte-identical `networks.csv` and
+  partitions.
+
+**Decision:** replace the scalar cascade kernel with the batched multi-seed
+kernel, move `scipy` to runtime dependencies, and parallelize by baseline
+through the `workers` argument of `run`. A compiled kernel is not needed.
 
 Exit criteria:
 
