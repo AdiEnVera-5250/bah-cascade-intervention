@@ -1,6 +1,6 @@
 # Roadmap
 
-**Version:** 0.3.0
+**Version:** 0.3.1
 **Status:** active
 **Last updated:** 2026-12-14
 
@@ -273,8 +273,13 @@ scale run uses the revised grid `M = {2, 4, 8}` with `R = 100`.
 - Run `PILOT__a6a1ffb9__s20261106`: master seed `20261106`, `config_hash`
   `a6a1ffb9`, 75 baselines, 24 interventions plus 1 control, `R = 100`, and
   4 workers.
-- Generation took 42,314.6 s (11 h 45 min); `validate_run` took 462.8 s
-  (7 min 43 s), for about 11 h 53 min in total.
+- Wall-clock generation was 42,314.6 s (11 h 45 min), and `validate_run` took
+  462.8 s (7 min 43 s). Two stall intervals appear in the log: four concurrent
+  baselines accumulated 4,151–4,263 s in one interval and 24,973–25,108 s in
+  another, against 900–1,100 s elsewhere. The second matches the machine
+  sleeping during the run. Together they account for about 7.5 h, so the
+  effective generation time was about 4.2 h. `metadata.json` records wall-clock
+  duration, not active time.
 - Output: 187,500 networks and 375,000,000 cascades in 75 partitions of
   5,000,000 rows each, plus `networks.csv`. The artifacts occupy 1.34 GiB
   (1,442,462,871 bytes of gzip partitions plus 36,750,378 bytes of manifest).
@@ -288,15 +293,14 @@ scale run uses the revised grid `M = {2, 4, 8}` with `R = 100`.
 - Provenance: launched from commit `dd8c71c`. `metadata.json` records
   `git_dirty: true` because `notebooks/demo.ipynb` had uncommitted local edits;
   the run does not read that notebook.
-- The linear process projection did not hold. Four workers took 11.75 h, longer
-  than the 7.32 h compute projection and the roughly 8.4 h estimate that adds
-  serialization. With two physical cores and four concurrent gzip writers, the
-  run was limited by CPU and disk, so process parallelism is not a reliable
-  speedup on this machine. Aggregate throughput was about 8,860 cascades per
-  second.
+- Excluding those stalls, process parallelism scaled as projected: about 4.2 h
+  with 4 workers versus the roughly 8.4 h serial estimate (7.32 h compute plus
+  1.1 h serialization), close to 2x on two physical cores. Aggregate throughput
+  was about 25,000 cascades per second.
 - The result is a complete, validated run with the provisional `R = 100`. Any
   extension of `R` is a Phase 4 decision based on the precision report, and its
-  cost should be budgeted at roughly 12 h with this execution strategy.
+  cost should be budgeted at about 4 to 5 h of effective compute with this
+  execution strategy.
 
 Exit criteria:
 
