@@ -13,8 +13,8 @@ def _cells(report: BenchmarkReport) -> list[tuple[int, float, float, float, floa
 def test_projected_counts_match_contract_when_pilot_is_measured() -> None:
     networks, cascades = projected_counts(PILOT)
 
-    assert networks == 93_750
-    assert cascades == 187_500_000
+    assert networks == 187_500
+    assert cascades == 375_000_000
 
 
 def test_benchmark_samples_every_cell_when_sample_exceeds_design() -> None:

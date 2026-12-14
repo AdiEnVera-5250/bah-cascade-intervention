@@ -14,7 +14,9 @@ Intervention = tuple[float, float]
 # 0 and 1 remain supported by the model but are outside the main design.
 H_VALUES: tuple[float, ...] = (0.10, 0.25, 0.50, 0.75, 0.90)
 P_VALUES: tuple[float, ...] = (0.10, 0.25, 0.50, 0.75, 0.90)
-M_VALUES: tuple[int, ...] = (1, 2, 4)
+# The main grid starts at 2 because the tree-like m=1 networks yield mostly null
+# cascades; m=8 adds a denser regime.
+M_VALUES: tuple[int, ...] = (2, 4, 8)
 PHI_VALUES: tuple[float, ...] = (0.10, 0.15, 0.20, 0.25)
 
 
@@ -159,7 +161,7 @@ PILOT = DesignConfig(
     p_values=P_VALUES,
     network=NetworkConfig(n1=250, n2=250, m_values=M_VALUES),
     cascade=CascadeConfig(phi_values=PHI_VALUES),
-    replicates=50,
+    replicates=100,
     design="full",
 )
 

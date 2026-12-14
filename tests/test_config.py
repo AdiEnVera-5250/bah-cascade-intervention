@@ -70,6 +70,14 @@ def test_pilot_uses_interior_symmetric_grid_when_full_design() -> None:
     assert PILOT.p_values == grid
 
 
+def test_pilot_matches_roadmap_values_when_defined() -> None:
+    assert PILOT.network.n1 == 250
+    assert PILOT.network.n2 == 250
+    assert PILOT.network.m_values == (2, 4, 8)
+    assert PILOT.cascade.phi_values == (0.10, 0.15, 0.20, 0.25)
+    assert PILOT.replicates == 100
+
+
 def test_pilot_parameters_report_seventy_five_baselines_when_full_design() -> None:
     parameters = PILOT.parameters()
 

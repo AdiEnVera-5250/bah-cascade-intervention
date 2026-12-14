@@ -58,7 +58,7 @@ approval, as stated in `AGENTS.md`.
 - `network_id` values are integers unique within a run, assigned by the runner in
   ascending order of `(m, h1, p1, replicate, h2, p2)`.
 - `baseline_id` is `m{m}_h{h1}_p{p1}`, with each float in its shortest round-trip
-  decimal form, for example `m1_h0.25_p0.5`.
+  decimal form, for example `m2_h0.25_p0.5`.
 
 ## 4. Run layout
 
@@ -294,10 +294,10 @@ cascades = networks x N x |Phi|
 
 | Design | `B` | `K` | `R` | Networks | Cascades |
 |---|---:|---:|---:|---:|---:|
-| Full grid (main) | 75 | 24 | 50 | 93,750 | 187,500,000 |
-| Reduced | 75 | 8 | 50 | 33,750 | 67,500,000 |
-| Behavioral only | 75 | 4 | 50 | 18,750 | 37,500,000 |
-| Size only | 75 | 4 | 50 | 18,750 | 37,500,000 |
+| Full grid (main) | 75 | 24 | 100 | 187,500 | 375,000,000 |
+| Reduced | 75 | 8 | 100 | 67,500 | 135,000,000 |
+| Behavioral only | 75 | 4 | 100 | 37,500 | 75,000,000 |
+| Size only | 75 | 4 | 100 | 37,500 | 75,000,000 |
 
 The main design is the full grid: the 4 behavioral, 4 size, and 16 mixed
 interventions per baseline. The reduced design keeps only the 4 behavioral and 4
@@ -308,7 +308,7 @@ configurations also use `design = custom` and record their own `K`.
 For the full grid, each `baseline_id` partition holds
 
 ```
-25 x 50 networks x 500 seeds x 4 thresholds = 2,500,000 cascade rows.
+25 x 100 networks x 500 seeds x 4 thresholds = 5,000,000 cascade rows.
 ```
 
 ## 13. Examples
@@ -330,12 +330,12 @@ For the full grid, each `baseline_id` partition holds
   "parameters": {
     "H": [0.1, 0.25, 0.5, 0.75, 0.9],
     "P": [0.1, 0.25, 0.5, 0.75, 0.9],
-    "M": [1, 2, 4],
+    "M": [2, 4, 8],
     "Phi": [0.1, 0.15, 0.2, 0.25],
     "N1": 250,
     "N2": 250,
     "N": 500,
-    "R": 50,
+    "R": 100,
     "design": "full",
     "baselines": 75,
     "interventions_per_baseline": 24
@@ -352,22 +352,22 @@ For the full grid, each `baseline_id` partition holds
       "path": "networks.csv",
       "format": "csv",
       "compression": "none",
-      "rows": 93750,
+      "rows": 187500,
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     {
-      "path": "cascades/m1_h0.25_p0.5.csv.gz",
+      "path": "cascades/m2_h0.25_p0.5.csv.gz",
       "format": "csv",
       "compression": "gzip",
-      "rows": 2500000,
+      "rows": 5000000,
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
   ],
   "counts": {
-    "networks_expected": 93750,
-    "networks_written": 93750,
-    "cascades_expected": 187500000,
-    "cascades_written": 187500000
+    "networks_expected": 187500,
+    "networks_written": 187500,
+    "cascades_expected": 375000000,
+    "cascades_written": 375000000
   },
   "duration_seconds": 0,
   "notes": ""
@@ -378,11 +378,11 @@ For the full grid, each `baseline_id` partition holds
 
 ```csv
 network_id,baseline_id,replicate,intervention_type,control_network_id,h1,p1,h2,p2,m,N1,N2,N,base_seed,intervention_seed,n_A,n_B,n_edges,edges_cross,edges_within_A,edges_within_B,n_components,largest_component_size,k_max,k_mean,k_max_A,k_mean_A,k_max_B,k_mean_B,frac_A
-1,m1_h0.25_p0.5,1,none,,0.25,0.5,0.25,0.5,1,250,250,500,101,201,250,250,1002,500,251,251,1,500,35,4.008,35,4.008,32,4.008,0.5
-2,m1_h0.25_p0.5,1,behavioral,1,0.25,0.5,0.75,0.5,1,250,250,500,101,202,250,250,1100,80,510,510,1,500,35,4.4,35,4.4,28,4.4,0.5
+1,m2_h0.25_p0.5,1,none,,0.25,0.5,0.25,0.5,2,250,250,500,101,201,250,250,1002,500,251,251,1,500,35,4.008,35,4.008,32,4.008,0.5
+2,m2_h0.25_p0.5,1,behavioral,1,0.25,0.5,0.75,0.5,2,250,250,500,101,202,250,250,1100,80,510,510,1,500,35,4.4,35,4.4,28,4.4,0.5
 ```
 
-`cascades/m1_h0.25_p0.5.csv.gz`, decompressed:
+`cascades/m2_h0.25_p0.5.csv.gz`, decompressed:
 
 ```csv
 network_id,seed_id,seed_group,seed_degree,seed_stage,seed_component_size,phi,S_N,S_A,S_B,S_N_rel,t_s,is_global
@@ -394,5 +394,6 @@ network_id,seed_id,seed_group,seed_degree,seed_stage,seed_component_size,phi,S_N
 
 1. **Parquet adoption.** Requires `pyarrow`, which needs explicit approval. Until
    then, `cascades` uses gzip CSV.
-2. **Final `R`.** The pilot value is `R = 50`; the final value comes from the power
-   analysis at the level of `G0` (`docs/model.md`, Section 5.3).
+2. **Final `R`.** The design value is `R = 100`; the precision analysis at the
+   level of `G0` (`docs/model.md`, Section 5.3) decides whether an extension is
+   needed.

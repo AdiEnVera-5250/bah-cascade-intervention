@@ -76,7 +76,7 @@ without execution outputs unless an explicit authorization keeps them.
 | 0. Repository baseline | completed | Coherent repo, no stale artifacts | `uv sync` works; clean tree |
 | 1. Deterministic core | completed | Correct networks and cascades | `ruff` and `pytest` green |
 | 2. Minimum functional pipeline | completed | Contract-valid run plus demo notebook | Smoke run validates; notebook runs |
-| 3. Scale and final run | pending | Make 187.5M cascades viable | Throughput measured; full run validates |
+| 3. Scale and final run | pending | Make 375M cascades viable | Throughput measured; full run validates |
 | 4. Descriptive analysis | pending | Answer the study questions | Reports generated from a validated run; precision report |
 
 ### Phase 0 — Repository baseline
@@ -231,7 +231,7 @@ Tasks:
 - Choose the execution strategy from the measured throughput: current kernel,
   vectorized `numpy`, process-level parallelism, or a compiled kernel. A compiled
   kernel requires explicit dependency approval.
-- Execute the full design with the provisional `R = 50` and record checksums and
+- Execute the full design with the provisional `R = 100` and record checksums and
   wall-clock time.
 - Keep `R` provisional. The precision report in Phase 4 decides whether a second
   run with a larger `R` is needed.
@@ -239,31 +239,34 @@ Tasks:
 **Measurements (2026-12-13, authoring machine: Python 3.14.0, numpy 2.5.4,
 scipy 1.18.1, Windows 10, 4 logical CPUs and 2 physical cores):**
 
+- Design revision before the scale run: `M = {2, 4, 8}` and `R = 100`, giving
+  187,500 networks and 375 million cascades. `m = 1` was dropped because its
+  tree-like networks produce mostly null cascades; `m = 8` adds a denser regime.
 - Sample: 60 networks and 120,000 cascades, replicate 1 of every sampled
   stratum.
-- Scalar kernel: 185.2 s (1.54 ms per cascade); projected full design 80.12 h
-  on one process.
-- Batched kernel: 9.2 s; projected full design 3.82 h on one process. The sample
-  spent about 8.3 s on cascades, 0.34 s on phase 1, 0.42 s on phase 2, and 0.25 s
-  on network metrics.
-- Throughput by threshold with the batched kernel: 20,353, 14,251, 12,533, and
-  14,449 cascades per second at `phi` = 0.10, 0.15, 0.20, and 0.25. Cost now
-  follows the number of synchronous steps rather than cascade size: the smallest
-  threshold spreads in a few steps, the largest dies quickly, and intermediate
-  thresholds need the most steps.
+- Scalar kernel (previous grid, before the kernel change): 185.2 s, projected
+  80.12 h on one process.
+- Batched kernel: 9.1 s; projected full design 7.32 h on one process. The sample
+  spent about 7.2 s on cascades, 0.6 s on phase 1, 0.7 s on phase 2, and 0.3 s on
+  network metrics.
+- Throughput by threshold with the batched kernel: 14,952, 17,174, 14,483, and
+  19,577 cascades per second at `phi` = 0.10, 0.15, 0.20, and 0.25. Cost tracks
+  the number of synchronous steps rather than cascade size, so it is not
+  monotone in the threshold.
 - Serialization is outside the benchmark. A probe measured about 92,700 cascade
-  rows per second, so 187.5 million rows add about 0.6 h. `validate_run`
-  re-reads and hashes every artifact, which adds roughly 10 min.
-- Process scaling is linear in the projection: 1.91 h with 2 workers and 0.96 h
-  with 4. With two physical cores, the realistic expectation is about 2 h with
-  4 workers.
+  rows per second, so 375 million rows add about 1.1 h. `validate_run` re-reads
+  and hashes every artifact, which adds roughly 20 min.
+- Process scaling is linear in the projection: 3.66 h with 2 workers and 1.83 h
+  with 4. With two physical cores, the realistic expectation is about 2 to 3 h
+  with 4 workers.
 - End-to-end check: `DEMO` (300 networks and 150,000 cascades) took 17.3 s
   serial, and a two-worker run produced byte-identical `networks.csv` and
   partitions.
 
 **Decision:** replace the scalar cascade kernel with the batched multi-seed
 kernel, move `scipy` to runtime dependencies, and parallelize by baseline
-through the `workers` argument of `run`. A compiled kernel is not needed.
+through the `workers` argument of `run`. A compiled kernel is not needed. The
+scale run uses the revised grid `M = {2, 4, 8}` with `R = 100`.
 
 Exit criteria:
 
@@ -282,20 +285,20 @@ Tasks:
   handling; seed classes; `phi*` as a secondary summary.
 - `notebooks/analysis.ipynb`: run the analyses over a validated run and write
   figures and tables to `reports/<run_id>/`.
-- Precision and coverage report at the level of `G0`: decide whether `R = 50`
+- Precision and coverage report at the level of `G0`: decide whether `R = 100`
   supports the planned comparisons or whether an extension is required.
 - `docs/analysis-contracts.md` only if derived tables are persisted.
 
 Exit criteria:
 
 - The six analyses run on a validated run.
-- The precision report justifies `R = 50` or recommends an extension.
+- The precision report justifies `R = 100` or recommends an extension.
 - Outputs go only to `reports/`.
 - No generated artifacts are committed.
 
 ## 4. Feasibility gate
 
-The full design is 187.5 million cascades. Phase 3 measures the real throughput of
+The full design is 375 million cascades. Phase 3 measures the real throughput of
 the Phase 2 kernel with the benchmark committed in Phase 2. The decision tree is:
 
 1. If the full run fits the available time, keep the current kernel.

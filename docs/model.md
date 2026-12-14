@@ -463,7 +463,7 @@ P = \{0.10, 0.25, 0.50, 0.75, 0.90\},
 $$
 
 $$
-M = \{1, 2, 4\},
+M = \{2, 4, 8\},
 $$
 
 $$
@@ -477,6 +477,12 @@ the two group components for every base graph, so paired comparisons with an
 `h1 = 1` control have a different structural interpretation from interior
 baselines; excluding only the upper boundary would make the grid asymmetric. The
 five values also match the homophily grid used by Neuhäuser et al. (2023).
+
+The arriving-edge grid starts at `m = 2` and extends to `m = 8`. At `m = 1` the
+seed graph is tree-like, so most cascades are trivial or null; starting at `2`
+avoids a stratum that carries little signal, and `8` adds a denser regime. The
+value `m = 1` remains supported by the model and is exercised by the tests, but it
+is outside the main design.
 
 The pairs of `H x P` are 25. The arriving-edge count `m ∈ M` is a crossed factor,
 so a baseline is the triple `(h1, p1, m)` and there are `25 x 3 = 75` baselines.
@@ -510,7 +516,7 @@ generated separately for every base graph.
 - `N1 = 250`, `N2 = 250`, so `N = 500`.
 - `m0 = 2(m+2)`, with `m+2` seed nodes per group.
 - `R` independent base graphs per baseline. The scale phase executes the design
-  with the provisional value `R = 50`; the analysis phase reports precision and
+  with the provisional value `R = 100`; the analysis phase reports precision and
   coverage at the level of `G0` and decides whether an extension is needed.
 
 For the main design, the number of networks is
@@ -520,9 +526,9 @@ $$
 $$
 
 where `75` is the number of baselines `(h1, p1, m)`, `1` is the control, and `24`
-are the alternative targets `(h2, p2) != (h1, p1)`. With `R = 50`, this is 93,750
-networks. Each network is simulated with `N = 500` seeds and `|Phi| = 4`
-thresholds, for 187.5 million cascades in total.
+are the alternative targets `(h2, p2) != (h1, p1)`. With `R = 100`, this is
+187,500 networks. Each network is simulated with `N = 500` seeds and `|Phi| = 4`
+thresholds, for 375 million cascades in total.
 
 A reduced design that keeps only the four behavioral and four size interventions
 has
@@ -531,14 +537,14 @@ $$
 75\,R\,(1 + 8) = 675\,R,
 $$
 
-which is 33,750 networks and 67.5 million cascades at `R = 50`. It is available as
+which is 67,500 networks and 135 million cascades at `R = 100`. It is available as
 a cheaper option but is not the main design.
 
-The full design is computationally demanding. At 187.5 million cascades, the
+The full design is computationally demanding. At 375 million cascades, the
 cascade engine must avoid one `networkx` object per cascade. The benchmark in
 `src/bah_cascade/benchmark.py` and `notebooks/benchmark.ipynb` measures the
 current kernel and projects the full design. The scale phase uses that
-measurement to choose the execution strategy. The value `R = 50` is provisional;
+measurement to choose the execution strategy. The value `R = 100` is provisional;
 if the analysis phase finds insufficient precision, a second run with a larger
 `R` is required because `R` is part of the configuration hash.
 
@@ -826,13 +832,14 @@ network is easier to cascade, and a larger `phi^*` means it is harder.
 | D12 | Cascade-size distributions are summarized by a two-part scheme, not a parametric mixture | Preserves both modes without unstable assumptions in cells with structural zeros |
 | D13 | Degree minima and medians and the isolated-node count are validated in tests but not serialized | They are construction invariants or low-information summaries, not analysis variables |
 | D14 | Clustering of cascade regimes is not part of the analysis plan | It was the least interpretable analysis and required an additional dependency |
+| D15 | The main design uses `M = {2, 4, 8}` | At `m = 1` the tree-like seed graph produces mostly null cascades; `m = 8` adds a denser regime |
 
 ## 9. Open items
 
 - Heterogeneous thresholds, distribution `f`, restricted robustness subset.
 - Formal inference with mixed-effects models or cluster-robust errors.
-- Precision report and possible extension of `R` after the run at `R = 50`.
-- Efficient implementation of the cascade engine for 187.5 million cascades.
+- Precision report and possible extension of `R` after the run at `R = 100`.
+- Efficient implementation of the cascade engine for 375 million cascades.
 
 ## 10. References
 

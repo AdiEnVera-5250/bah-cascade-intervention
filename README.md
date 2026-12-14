@@ -26,7 +26,7 @@ and exit criteria are tracked in `docs/roadmap.md`.
 **Next steps.** The analysis plan now uses `Delta P(global)` as the primary paired
 outcome and summarizes cascade sizes with a two-part scheme. The scale run comes
 before the descriptive analysis: choose the execution strategy from the benchmark,
-execute the full design at the provisional `R = 50`, and then run the analyses and
+execute the full design at the provisional `R = 100`, and then run the analyses and
 the precision report. `notebooks/benchmark.ipynb` stores the current projection and
 can be re-run when a kernel or configuration changes.
 
@@ -36,10 +36,10 @@ can be re-run when a kernel or configuration changes.
 - Homophily weight `h`, with a degree bag and rejection sampling for attachment.
 - Two-phase growth: `N1 = 250` nodes in phase 1 and `N2 = 250` in phase 2, so
   `N = 500`.
-- Factor grids `H = P = {0.10, 0.25, 0.50, 0.75, 0.90}` and `M = {1, 2, 4}`
+- Factor grids `H = P = {0.10, 0.25, 0.50, 0.75, 0.90}` and `M = {2, 4, 8}`
   crossed, giving 75 baselines `(h1, p1, m)`; `Phi` is applied to every network.
 - Full intervention grid: 24 interventions plus one control per baseline.
-- Provisional replication `R = 50`, that is, 93,750 networks and 187.5 million
+- Provisional replication `R = 100`, that is, 187,500 networks and 375 million
   cascades.
 
 ## Structure
