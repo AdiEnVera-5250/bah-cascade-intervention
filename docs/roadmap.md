@@ -1,8 +1,8 @@
 # Roadmap
 
-**Version:** 0.2.0
+**Version:** 0.3.0
 **Status:** active
-**Last updated:** 2026-12-13
+**Last updated:** 2026-12-14
 
 This document tracks phases, deliverables, and exit criteria. Scientific decisions
 live in `docs/model.md`, Section 8. Artifact details live in
@@ -76,7 +76,7 @@ without execution outputs unless an explicit authorization keeps them.
 | 0. Repository baseline | completed | Coherent repo, no stale artifacts | `uv sync` works; clean tree |
 | 1. Deterministic core | completed | Correct networks and cascades | `ruff` and `pytest` green |
 | 2. Minimum functional pipeline | completed | Contract-valid run plus demo notebook | Smoke run validates; notebook runs |
-| 3. Scale and final run | pending | Make 375M cascades viable | Throughput measured; full run validates |
+| 3. Scale and final run | completed | Make 375M cascades viable | Throughput measured; full run validates |
 | 4. Descriptive analysis | pending | Answer the study questions | Reports generated from a validated run; precision report |
 
 ### Phase 0 — Repository baseline
@@ -221,7 +221,7 @@ see Phase 3. All of them are recorded in `pyproject.toml` and `uv.lock`.
 
 ### Phase 3 — Scale and final run
 
-**Status:** pending.
+**Status:** completed (2026-12-14).
 
 Tasks:
 
@@ -267,6 +267,36 @@ scipy 1.18.1, Windows 10, 4 logical CPUs and 2 physical cores):**
 kernel, move `scipy` to runtime dependencies, and parallelize by baseline
 through the `workers` argument of `run`. A compiled kernel is not needed. The
 scale run uses the revised grid `M = {2, 4, 8}` with `R = 100`.
+
+**Full run (2026-12-14):**
+
+- Run `PILOT__a6a1ffb9__s20261106`: master seed `20261106`, `config_hash`
+  `a6a1ffb9`, 75 baselines, 24 interventions plus 1 control, `R = 100`, and
+  4 workers.
+- Generation took 42,314.6 s (11 h 45 min); `validate_run` took 462.8 s
+  (7 min 43 s), for about 11 h 53 min in total.
+- Output: 187,500 networks and 375,000,000 cascades in 75 partitions of
+  5,000,000 rows each, plus `networks.csv`. The artifacts occupy 1.34 GiB
+  (1,442,462,871 bytes of gzip partitions plus 36,750,378 bytes of manifest).
+- `validate_run` accepted the run: 187,500 networks and 375,000,000 cascades
+  matched `docs/data-contracts.md`.
+- Checksums: `networks.csv` is
+  `dbed9297d3e2f69bc9f35a8a98473b285d01f6e9b11cde4e59c94aa5db753b88`. The
+  per-file SHA-256 of all 76 artifacts is recorded in `metadata.json`. A digest
+  over the lexicographically sorted `<path>:<sha256>` lines is
+  `c094e18f8fe1a1d03d440b5d8a2af580113c420abccc4e5a3f70a69e789fc2aa`.
+- Provenance: launched from commit `dd8c71c`. `metadata.json` records
+  `git_dirty: true` because `notebooks/demo.ipynb` had uncommitted local edits;
+  the run does not read that notebook.
+- The linear process projection did not hold. Four workers took 11.75 h, longer
+  than the 7.32 h compute projection and the roughly 8.4 h estimate that adds
+  serialization. With two physical cores and four concurrent gzip writers, the
+  run was limited by CPU and disk, so process parallelism is not a reliable
+  speedup on this machine. Aggregate throughput was about 8,860 cascades per
+  second.
+- The result is a complete, validated run with the provisional `R = 100`. Any
+  extension of `R` is a Phase 4 decision based on the precision report, and its
+  cost should be budgeted at roughly 12 h with this execution strategy.
 
 Exit criteria:
 
